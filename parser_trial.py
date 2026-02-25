@@ -1,13 +1,11 @@
 import json
 import time
 start_time=time.time()
+import logging
 
 def parse_notebook_for_llm(filepath):
-    #Opening File 
-    with open (filepath,'r',encoding='utf-8') as f:
-        notebook=json.load(f)
-
     report_context ={
+            "metadata": {"status": "success", "error_message": None, "filepath": filepath},
             "developer notes":[], #Markdown Cells
             "Visualisations":[],  #Images(Charts as base64 encoded strings)
             "methodology":[], # Code Cells
@@ -15,6 +13,33 @@ def parse_notebook_for_llm(filepath):
             "errors":[],
             "chronological_map":[]
             }
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            notebook = json.load(f)
+            
+    except FileNotFoundError:
+        report_context["metadata"]["status"] = "failed"
+        report_context["metadata"]["error_message"] = "File not found."
+        logging.error(f"File not found: {filepath}")
+        return report_context
+        
+    except json.JSONDecodeError:
+        report_context["metadata"]["status"] = "failed"
+        report_context["metadata"]["error_message"] = "Invalid format: Not a valid JSON/Jupyter file."
+        logging.error(f"Invalid format: {filepath} is not a valid Jupyter Notebook.")
+        return report_context
+        
+    except PermissionError:
+        report_context["metadata"]["status"] = "failed"
+        report_context["metadata"]["error_message"] = "Permission denied: Cannot read file."
+        logging.error(f"Permission denied reading {filepath}")
+        return report_context
+        
+    except Exception as e:
+        report_context["metadata"]["status"] = "failed"
+        report_context["metadata"]["error_message"] = f"Unexpected I/O error: {str(e)}"
+        logging.error(f"Unexpected error reading {filepath}: {str(e)}")
+        return report_context
     
     imagecounter=0
     # Iterating through the cells to get the Dictionary Structure
