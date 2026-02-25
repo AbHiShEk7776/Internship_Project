@@ -1,4 +1,6 @@
 import json
+import time
+start_time=time.time()
 
 def parse_notebook_for_llm(filepath):
     #Opening File 
@@ -9,50 +11,89 @@ def parse_notebook_for_llm(filepath):
             "developer notes":[], #Markdown Cells
             "Visualisations":[],  #Images(Charts as base64 encoded strings)
             "methodology":[], # Code Cells
-            "metrics_and_tables":[]  #Text and HTML outputs (Tables or Statistic Scores or Pandas Dataframe)
+            "metrics_and_tables":[],  #Text and HTML outputs (Tables or Statistic Scores or Pandas Dataframe)
+            "errors":[],
+            "chronological_map":[]
             }
-    total_outputs=0
+    
+    imagecounter=0
     # Iterating through the cells to get the Dictionary Structure
-    for cell in notebook.get("cells",[]):
+    for index,cell in enumerate(notebook.get("cells",[])):
+        cell_id=index+1
         cell_type=cell.get("cell_type")
+        report_context["chronological_map"].append(
+            {
+            "cell_index": cell_id,
+            "cell_type": cell_type
+            }
+        )
         source_code="".join(cell.get("source",[]))
         #For Markdown Cells 
         if cell_type=='markdown':
-            report_context["developer notes"].append(source_code)
+            if source_code.strip():
+                report_context["developer notes"].append({
+                    "cell_index":cell_id,
+                    "content": source_code
+                    })
         #For Code Cells
         elif cell_type=='code':
-            report_context["methodology"].append(source_code)
-            outputs=cell.get("outputs",[])
-            total_outputs+=len(outputs)
+            if source_code.strip():
+                report_context["methodology"].append({
+                    "cell_index":cell_id,
+                    "execution count":cell.get('execution_count',None),
+                    "content": source_code
+                    })
+            error_output=[]
             #Getting the Output Cells
-            for output in outputs:
-                output_type=output.get("output_type")
-                # print(f"Output type:{output_type}")
-                if output_type=="stream" and "text" in output:
-                    text=output["text"]
-                    text_str="".join(text) if isinstance(text,list) else text
-                    report_context["metrics_and_tables"].append(text_str)
-                #For new JSON Format in Notebook Files
-                elif output_type in ["execute_result","display_data"] and "data" in output:
-                    data=output["data"]
-                    #Text/html and text/plain Otput Format (Dataframes and Charts)
+            for output in cell.get("outputs",[]):
+                if output.get("output_type")=='stream':
+                    report_context["metrics_and_tables"].append({
+                    "cell_index":cell_id,
+                    "execution count":cell.get('execution_count',None),
+                    "content": output.get("text")
+
+                    })
+                elif output.get("output_type") in ["execute_result","display_data"]:
+                    data=output.get("data")
+
                     if "text/html" in data:
-                        html=data["text/html"]
-                        html_str="".join(html) if isinstance(html,list) else html
-                        report_context["metrics_and_tables"].append(html_str)
+                        report_context["metrics_and_tables"].append({
+                    "cell_index":cell_id,
+                    "execution count":cell.get('execution_count',None),
+                    "content": data['text/html']
+
+                    })
                     elif "text/plain" in data:
-                        plain_txt=data["text/plain"]
-                        plain_str="".join(plain_txt) if isinstance(plain_txt,list) else plain_txt
-                        report_context["metrics_and_tables"].append(plain_str)
-                    #Image Format for Visualizations
+                        report_context["metrics_and_tables"].append({
+                    "cell_index":cell_id,
+                    "execution count":cell.get('execution_count',None),
+                    "content": data['text/plain']
+
+                    })
                     elif "image/png" in data:
-                        img=data["image/png"]
-                        img_str="".join(img) if isinstance(img,list) else img
-                        report_context["Visualisations"].append(img_str)
-    print(f"total_outputs:{total_outputs}")
+                        imagecounter+=1
+                        img_id =f"figure_{imagecounter}"
+                        report_context["Visualisations"].append({
+                            
+                    "image_id":img_id,
+                    "Generated in":cell_id,
+                    "content": data['image/png']
+
+                    
+                        })
+                elif output.output_type=='error':
+                    error_trace="\n".join(output.traceback)
+                    error_output.append(f"ERROR({output.ename}):{output.evalue}\n{error_trace}")
+                    report_context.append({
+                        "cell_index":cell_id,
+                        "execution_count":cell.get("execution_count",None),
+                        "outputs":error_output
+                    })
     return report_context
 
 parsed_data=parse_notebook_for_llm("eda-and-cleaning.ipynb")
 parsed_json_string=json.dumps(parsed_data,indent=4)
 # print(parsed_data)
 print(parsed_json_string)
+end_time=time.time()
+print(f"Time Elapsed:{end_time-start_time} s")
